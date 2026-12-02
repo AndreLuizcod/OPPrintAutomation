@@ -1,0 +1,61 @@
+name: Gerar executavel Windows
+
+on:
+  workflow_dispatch:          # botao "Run workflow" na aba Actions
+  push:
+    branches: [main]
+    tags: ["v*"]              # ao criar uma tag (ex.: v0.5) tambem publica uma Release
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: OPPrintAutomation_repo
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: OPPrintAutomation_repo/requirements.txt
+
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Gerar o executavel
+        run: >
+          python -m PyInstaller --noconfirm --clean --windowed
+          --name OPPrintAutomation --icon logo.ico --add-data "logo.png;."
+          --collect-all pypdfium2 --collect-all pypdfium2_raw
+          --collect-all pdfplumber --collect-all pdfminer
+          app.py
+
+      - name: Teste de abertura (o app precisa ficar aberto por 10 s)
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $p = Start-Process -FilePath "dist\OPPrintAutomation\OPPrintAutomation.exe" -PassThru
+          Start-Sleep -Seconds 10
+          if ($p.HasExited) { Write-Error "O executavel fechou sozinho (codigo $($p.ExitCode))"; exit 1 }
+          Stop-Process -Id $p.Id -Force
+
+      - name: Compactar a pasta
+        shell: pwsh
+        run: Compress-Archive -Path dist\OPPrintAutomation -DestinationPath OPPrintAutomation-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OPPrintAutomation-windows
+          path: OPPrintAutomation_repo/OPPrintAutomation-windows.zip
+
+      - name: Publicar Release (somente em tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: OPPrintAutomation_repo/OPPrintAutomation-windows.zip
